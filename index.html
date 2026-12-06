@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1565C0" />
+  <title>مساعد مندوب ما قبل البيع</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+    body {
+      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      background-color: #f3f6fb;
+      color: #1a1c1e;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #routeMap {
+      width: 100%;
+      height: 440px;
+      border-radius: 16px;
+      z-index: 1;
+    }
+    #pickerMap {
+      width: 100%;
+      height: 300px;
+      border-radius: 12px;
+      z-index: 1;
+    }
+    .custom-marker {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      color: #fff;
+      font-weight: 800;
+      font-size: 14px;
+      border: 2.5px solid #fff;
+      box-shadow: 0 3px 8px rgba(0,0,0,0.35);
+    }
+    .user-pulse {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #1565C0;
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 6px rgba(21,101,192,0.28);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+  </style>
+</head>
+<body class="pb-24">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-[#1565C0] text-white shadow-md px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <i data-lucide="navigation" class="w-5 h-5"></i>
+      <h1 class="text-base sm:text-lg font-bold tracking-tight">مساعد مندوب المبيعات</h1>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="btnOpenQrExport" type="button" class="bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition">
+        <i data-lucide="qr-code" class="w-4 h-4"></i>
+        <span>تصدير QR</span>
+      </button>
+      <button id="btnOpenQrImport" type="button" class="bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition">
+        <i data-lucide="scan-line" class="w-4 h-4"></i>
+        <span>استيراد QR</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="max-w-3xl mx-auto p-3 sm:p-4">
+
+    <!-- View 1: Weekly Schedule -->
+    <section id="viewSchedule" class="space-y-3">
+      <div class="flex items-center justify-between mb-1">
+        <h2 class="text-base font-bold text-slate-800">الجدول الأسبوعي للزيارات</h2>
+        <button id="btnResetWeek" type="button" class="text-xs text-blue-700 font-semibold hover:underline">
+          تصفير حالات الأسبوع
+        </button>
+      </div>
+      <div id="scheduleContainer" class="space-y-3"></div>
+    </section>
+
+    <!-- View 2: Daily Route Map -->
+    <section id="viewMap" class="hidden space-y-3">
+      <div class="bg-white rounded-2xl p-3 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-2">
+            <label for="mapDaySelect" class="text-sm font-bold text-slate-800">خريطة زبائن:</label>
+            <select id="mapDaySelect" class="bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1 text-sm font-semibold text-blue-800"></select>
+          </div>
+          <p id="routeStatsText" class="text-xs text-slate-600 mt-1">اضغط "موقعي المباشر" لحساب المسار عبر الطريق...</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnToggleGpsTrack" type="button" class="bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
+            <i data-lucide="crosshair" class="w-4 h-4"></i>
+            <span id="gpsTrackLabel">تتبع موقعي</span>
+          </button>
+          <button id="btnRecalcRoute" type="button" class="bg-[#1565C0] text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1">
+            <i data-lucide="route" class="w-4 h-4"></i>
+            <span>تحديث المسار</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="relative">
+        <div id="routeMap" class="shadow-md border border-slate-200"></div>
+      </div>
+
+      <!-- Selected Customer Map Card -->
+      <div id="mapCustomerCard" class="hidden bg-white rounded-2xl p-4 shadow-md border border-blue-100 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h3 id="mapCardName" class="text-base font-bold text-slate-900">1. اسم الزبون</h3>
+            <p id="mapCardMeta" class="text-xs text-slate-500 mt-0.5">المحل • الحالة</p>
+          </div>
+          <a id="mapCardCall" href="tel:" class="p-2 rounded-full bg-blue-50 text-blue-700 hover:bg-blue-100" title="اتصال">
+            <i data-lucide="phone" class="w-4 h-4"></i>
+          </a>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <a id="mapCardGoogleGps" href="#" target="_blank" rel="noopener noreferrer" class="bg-[#1565C0] text-white py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 text-center">
+            <i data-lucide="navigation-2" class="w-4 h-4"></i>
+            <span>GPS Google</span>
+          </a>
+          <button id="mapCardVisited" type="button" class="bg-emerald-50 text-emerald-700 border border-emerald-200 py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1">
+            <i data-lucide="check-circle" class="w-4 h-4"></i>
+            <span>تمت الزيارة</span>
+          </button>
+          <button id="mapCardIgnored" type="button" class="bg-rose-50 text-rose-700 border border-rose-200 py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1">
+            <i data-lucide="x-circle" class="w-4 h-4"></i>
+            <span>تجاهل</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- View 3: Customers List -->
+    <section id="viewCustomers" class="hidden space-y-3">
+      <div class="flex items-center gap-2">
+        <input id="searchCustomers" type="text" placeholder="ابحث باسم الزبون، المحل، أو الهاتف..." class="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-600" />
+        <button id="btnAddCustomer" type="button" class="bg-[#1565C0] text-white px-3.5 py-2 rounded-xl text-sm font-bold flex items-center gap-1 shadow-sm">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>إضافة</span>
+        </button>
+      </div>
+      <div id="customersListContainer" class="space-y-2.5"></div>
+    </section>
+
+  </main>
+
+  <!-- Bottom Navigation Bar -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 flex justify-around py-2 shadow-lg">
+    <button id="navSchedule" type="button" class="flex flex-col items-center gap-0.5 text-blue-700 font-bold text-xs px-4 py-1">
+      <i data-lucide="calendar-days" class="w-5 h-5"></i>
+      <span>الجدول</span>
+    </button>
+    <button id="navMap" type="button" class="flex flex-col items-center gap-0.5 text-slate-500 font-semibold text-xs px-4 py-1">
+      <i data-lucide="map" class="w-5 h-5"></i>
+      <span>الخريطة</span>
+    </button>
+    <button id="navCustomers" type="button" class="flex flex-col items-center gap-0.5 text-slate-500 font-semibold text-xs px-4 py-1">
+      <i data-lucide="users" class="w-5 h-5"></i>
+      <span>الزبائن</span>
+    </button>
+  </nav>
+
+  <!-- Modal: Add / Edit Customer -->
+  <div id="modalCustomer" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4 space-y-3 shadow-xl">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+        <h3 id="modalCustomerTitle" class="text-base font-bold text-slate-900">إضافة زبون جديد</h3>
+        <button id="btnCloseCustomerModal" type="button" class="text-slate-400 hover:text-slate-700 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="customerForm" class="space-y-3">
+        <input type="hidden" id="editCustomerId" />
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">اسم الزبون الكامل *</label>
+          <input id="inpName" type="text" required class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm" placeholder="مثال: كريم بن علي" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اسم المحل</label>
+            <input id="inpShop" type="text" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm" placeholder="سوبر ماركت الأمل" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">رقم الهاتف</label>
+            <input id="inpPhone" type="tel" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm" placeholder="0550123456" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ملاحظات</label>
+          <input id="inpNotes" type="text" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm" placeholder="يفضل الزيارة صباحاً..." />
+        </div>
+
+        <!-- GPS Section -->
+        <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-800">موقع الزبون (GPS) *</span>
+            <span id="formGpsStatus" class="text-xs text-slate-500">لم يحدد بعد</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnCaptureCurrentGps" type="button" class="bg-blue-600 text-white py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1">
+              <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+              <span>التقاط موقعي الحالي</span>
+            </button>
+            <button id="btnTogglePickerMap" type="button" class="bg-white border border-slate-300 text-slate-700 py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1">
+              <i data-lucide="map-pin" class="w-4 h-4"></i>
+              <span>تحديد من الخريطة</span>
+            </button>
+          </div>
+          <div id="pickerMapWrapper" class="hidden pt-2">
+            <p class="text-[11px] text-slate-500 mb-1">اضغط على موقع المحل في الخريطة:</p>
+            <div id="pickerMap"></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <input id="inpLat" type="number" step="any" required placeholder="خط العرض Lat" class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" />
+            <input id="inpLng" type="number" step="any" required placeholder="خط الطول Lng" class="border border-slate-300 rounded-lg px-2 py-1.5 text-xs bg-white" />
+          </div>
+        </div>
+
+        <!-- Visit Days -->
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1.5">أيام الزيارة في الأسبوع *</label>
+          <div id="formDaysChips" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <button type="submit" class="w-full bg-[#1565C0] text-white py-2.5 rounded-xl text-sm font-bold shadow">
+          حفظ الزبون
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: QR Export -->
+  <div id="modalQrExport" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-sm p-5 text-center space-y-3 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">نقل الزبائن عبر QR Code</h3>
+        <button id="btnCloseQrExport" type="button" class="text-slate-400 hover:text-slate-700">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p id="qrExportSubtitle" class="text-xs text-slate-600">امسح الرمز من الهاتف الآخر لنقل جميع الزبائن</p>
+      <div id="qrCodeCanvasBox" class="flex justify-center p-3 bg-white border border-slate-200 rounded-xl"></div>
+      <div id="qrPagerControls" class="hidden flex items-center justify-center gap-3">
+        <button id="btnQrPrev" type="button" class="px-3 py-1 bg-slate-100 rounded-lg text-xs font-bold">السابق</button>
+        <span id="qrPageLabel" class="text-xs font-bold text-blue-700">1 / 1</span>
+        <button id="btnQrNext" type="button" class="px-3 py-1 bg-slate-100 rounded-lg text-xs font-bold">التالي</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: QR Import -->
+  <div id="modalQrImport" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-sm p-4 text-center space-y-3 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">استقبال الزبائن (مسح QR)</h3>
+        <button id="btnCloseQrImport" type="button" class="text-slate-400 hover:text-slate-700">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="relative bg-black rounded-xl overflow-hidden">
+        <video id="qrVideo" class="w-full h-56 object-cover" playsinline muted></video>
+        <canvas id="qrScanCanvas" class="hidden"></canvas>
+      </div>
+      <p id="qrImportStatus" class="text-xs text-slate-600">وجّه الكاميرا نحو رمز QR أو اختر صورة الرمز من المعرض</p>
+      <label class="block w-full bg-blue-50 text-blue-700 border border-blue-200 py-2 rounded-xl text-xs font-bold cursor-pointer">
+        <span>أو اختر صورة QR من الهاتف</span>
+        <input id="qrFileInput" type="file" accept="image/*" class="hidden" />
+      </label>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastBox" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg"></div>
+
+  <script>
+    const DAYS = [
+      { id: 'SAT', label: 'السبت' },
+      { id: 'SUN', label: 'الأحد' },
+      { id: 'MON', label: 'الاثنين' },
+      { id: 'TUE', label: 'الثلاثاء' },
+      { id: 'WED', label: 'الأربعاء' },
+      { id: 'THU', label: 'الخميس' },
+      { id: 'FRI', label: 'الجمعة' }
+    ];
+
+    const STORAGE_KEY = 'presales_assistant_v1';
+    let state = {
+      customers: [],
+      statuses: {}, // key: `${dayId}_${customerId}` => 'PENDING' | 'VISITED' | 'IGNORED'
+      activeTab: 'schedule',
+      mapDayId: 'SAT',
+      userLat: null,
+      userLng: null,
+      trackingActive: false,
+      selectedMapCustomerId: null
+    };
+
+    let routeMap = null;
+    let pickerMap = null;
+    let pickerMarker = null;
+    let userMarker = null;
+    let routeLayerGroup = null;
+    let routePolyline = null;
+    let watchId = null;
+    let currentOrderedList = [];
+
+    let qrExportChunks = [];
+    let qrExportIndex = 0;
+    let qrCollectedChunks = {};
+    let qrExpectedTotal = 0;
+    let qrStream = null;
+    let qrScanRaf = null;
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => box.classList.add('hidden'), 3000);
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.customers = Array.isArray(parsed.customers) ? parsed.customers : [];
+          state.statuses = parsed.statuses || {};
+          return;
+        }
+      } catch (e) {}
+
+      // بيانات تجريبية أولية في الجزائر العاصمة (بئر خادم) لتجربة التطبيق مباشرة
+      state.customers = [
+        { id: 'c1', name: 'سفيان منصوري', shop: 'متجر البركة', phone: '0550112233', notes: 'طلبية صباحية', lat: 36.7145, lng: 3.0502, days: ['SAT', 'TUE'] },
+        { id: 'c2', name: 'عبد القادر زروقي', shop: 'سوبر ماركت النجاح', phone: '0661445566', notes: '', lat: 36.7210, lng: 3.0585, days: ['SAT', 'WED'] },
+        { id: 'c3', name: 'ياسين بوعلام', shop: 'مخبزة ومرطبات الأمل', phone: '0770889900', notes: 'الدفع نقداً', lat: 36.7092, lng: 3.0431, days: ['SAT', 'SUN'] }
+      ];
+      saveState();
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          customers: state.customers,
+          statuses: state.statuses
+        }));
+      } catch (e) {}
+    }
+
+    function getStatus(dayId, customerId) {
+      return state.statuses[`${dayId}_${customerId}`] || 'PENDING';
+    }
+
+    function setStatus(dayId, customerId, nextStatus) {
+      state.statuses[`${dayId}_${customerId}`] = nextStatus;
+      saveState();
+      renderSchedule();
+      if (state.activeTab === 'map') {
+        renderMapMarkersAndRoute();
+        if (state.selectedMapCustomerId === customerId) {
+          updateMapCustomerCard(customerId);
+        }
+      }
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      document.getElementById('viewSchedule').classList.toggle('hidden', tab !== 'schedule');
+      document.getElementById('viewMap').classList.toggle('hidden', tab !== 'map');
+      document.getElementById('viewCustomers').classList.toggle('hidden', tab !== 'customers');
+
+      ['navSchedule', 'navMap', 'navCustomers'].forEach(id => {
+        const el = document.getElementById(id);
+        el.classList.remove('text-blue-700', 'font-bold');
+        el.classList.add('text-slate-500', 'font-semibold');
+      });
+      const activeNav = tab === 'schedule' ? 'navSchedule' : tab === 'map' ? 'navMap' : 'navCustomers';
+      const activeEl = document.getElementById(activeNav);
+      activeEl.classList.remove('text-slate-500', 'font-semibold');
+      activeEl.classList.add('text-blue-700', 'font-bold');
+
+      if (tab === 'map') {
+        initRouteMapIfNeeded();
+        setTimeout(() => {
+          if (routeMap) routeMap.invalidateSize();
+          renderMapMarkersAndRoute();
+        }, 120);
+      } else if (tab === 'customers') {
+        renderCustomersList();
+      } else {
+        renderSchedule();
+      }
+    }
+
+    function openDayOnMap(dayId) {
+      state.mapDayId = dayId;
+      document.getElementById('mapDaySelect').value = dayId;
+      state.selectedMapCustomerId = null;
+      document.getElementById('mapCustomerCard').classList.add('hidden');
+      switchTab('map');
+    }
+
+    function renderSchedule() {
+      const container = document.getElementById('scheduleContainer');
+      container.innerHTML = '';
+      DAYS.forEach(day => {
+        const dayCustomers = state.customers.filter(c => c.days.includes(day.id));
+        const visitedCount = dayCustomers.filter(c => getStatus(day.id, c.id) === 'VISITED').length;
+        const ignoredCount = dayCustomers.filter(c => getStatus(day.id, c.id) === 'IGNORED').length;
+
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200 space-y-2.5';
+
+        const header = document.createElement('div');
+        header.className = 'flex items-center justify-between gap-2';
+        header.innerHTML = `
+          <div>
+            <h3 class="text-base font-bold text-slate-900">${day.label}</h3>
+            <p class="text-xs text-slate-500">الإجمالي: ${dayCustomers.length} • تمت الزيارة: ${visitedCount} • تجاهل: ${ignoredCount}</p>
+          </div>
+          <button type="button" data-open-map="${day.id}" class="bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5">
+            <i data-lucide="map" class="w-4 h-4"></i>
+            <span>خريطة اليوم</span>
+          </button>
+        `;
+        card.appendChild(header);
+
+        if (dayCustomers.length === 0) {
+          const empty = document.createElement('p');
+          empty.className = 'text-xs text-slate-400 pt-1';
+          empty.textContent = 'لا يوجد زبائن مبرمجين لهذا اليوم';
+          card.appendChild(empty);
+        } else {
+          const list = document.createElement('div');
+          list.className = 'space-y-1.5 pt-1';
+          dayCustomers.forEach(c => {
+            const st = getStatus(day.id, c.id);
+            const stLabel = st === 'VISITED' ? 'تمت الزيارة' : st === 'IGNORED' ? 'تم التجاهل' : 'قيد الانتظار';
+            const stColor = st === 'VISITED' ? 'text-emerald-700' : st === 'IGNORED' ? 'text-rose-700' : 'text-amber-600';
+
+            const row = document.createElement('div');
+            row.className = 'bg-slate-50 rounded-xl p-2.5 flex items-center justify-between gap-2';
+            row.innerHTML = `
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-bold text-slate-800 truncate">${c.name}</p>
+                <p class="text-xs ${stColor} font-semibold truncate">${c.shop || 'محل تجاري'} • ${stLabel}</p>
+              </div>
+              <div class="flex items-center gap-1">
+                ${c.phone ? `<a href="tel:${c.phone}" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg" title="اتصال"><i data-lucide="phone" class="w-4 h-4"></i></a>` : ''}
+                <button type="button" data-visit="${day.id}|${c.id}" class="p-1.5 rounded-lg ${st === 'VISITED' ? 'bg-emerald-100 text-emerald-700' : 'text-slate-400 hover:text-emerald-600'}" title="تمت الزيارة">
+                  <i data-lucide="check-circle" class="w-5 h-5"></i>
+                </button>
+                <button type="button" data-ignore="${day.id}|${c.id}" class="p-1.5 rounded-lg ${st === 'IGNORED' ? 'bg-rose-100 text-rose-700' : 'text-slate-400 hover:text-rose-600'}" title="تجاهل">
+                  <i data-lucide="x-circle" class="w-5 h-5"></i>
+                </button>
+              </div>
+            `;
+            list.appendChild(row);
+          });
+          card.appendChild(list);
+        }
+        container.appendChild(card);
+      });
+
+      container.querySelectorAll('[data-open-map]').forEach(btn => {
+        btn.addEventListener('click', () => openDayOnMap(btn.getAttribute('data-open-map')));
+      });
+      container.querySelectorAll('[data-visit]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const [d, id] = btn.getAttribute('data-visit').split('|');
+          const cur = getStatus(d, id);
+          setStatus(d, id, cur === 'VISITED' ? 'PENDING' : 'VISITED');
+        });
+      });
+      container.querySelectorAll('[data-ignore]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const [d, id] = btn.getAttribute('data-ignore').split('|');
+          const cur = getStatus(d, id);
+          setStatus(d, id, cur === 'IGNORED' ? 'PENDING' : 'IGNORED');
+        });
+      });
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderCustomersList() {
+      const q = (document.getElementById('searchCustomers').value || '').trim().toLowerCase();
+      const container = document.getElementById('customersListContainer');
+      const filtered = state.customers.filter(c =>
+        !q || c.name.toLowerCase().includes(q) || (c.shop || '').toLowerCase().includes(q) || (c.phone || '').includes(q)
+      );
+
+      container.innerHTML = '';
+      if (filtered.length === 0) {
+        container.innerHTML = '<p class="text-center text-sm text-slate-400 py-8">لا يوجد زبائن مطابقون</p>';
+        return;
+      }
+
+      filtered.forEach(c => {
+        const dayLabels = c.days.map(d => DAYS.find(x => x.id === d)?.label || d).join('، ');
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200 flex items-center justify-between gap-2';
+        card.innerHTML = `
+          <div class="min-w-0 flex-1">
+            <h3 class="text-sm font-bold text-slate-900 truncate">${c.name}</h3>
+            <p class="text-xs text-slate-500 truncate">${c.shop || 'محل تجاري'} • ${c.phone || 'بدون هاتف'}</p>
+            <p class="text-[11px] text-blue-700 font-semibold mt-1">الأيام: ${dayLabels} | GPS: ${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}</p>
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" data-edit-c="${c.id}" class="p-2 text-blue-600 hover:bg-blue-50 rounded-xl" title="تعديل">
+              <i data-lucide="pencil" class="w-4 h-4"></i>
+            </button>
+            <button type="button" data-del-c="${c.id}" class="p-2 text-rose-600 hover:bg-rose-50 rounded-xl" title="حذف">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+
+      container.querySelectorAll('[data-edit-c]').forEach(btn => {
+        btn.addEventListener('click', () => openCustomerModal(btn.getAttribute('data-edit-c')));
+      });
+      container.querySelectorAll('[data-del-c]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-del-c');
+          state.customers = state.customers.filter(x => x.id !== id);
+          saveState();
+          renderCustomersList();
+          showToast('تم حذف الزبون');
+        });
+      });
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // --- Map & Road Routing ---
+    function initRouteMapIfNeeded() {
+      if (routeMap) return;
+      routeMap = L.map('routeMap').setView([36.7145, 3.0502], 14);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19,
+        attribution: 'Powered by Esri'
+      }).addTo(routeMap);
+      routeLayerGroup = L.layerGroup().addTo(routeMap);
+    }
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function sortNearestFromStart(startLat, startLng, list) {
+      const pending = list.filter(c => getStatus(state.mapDayId, c.id) === 'PENDING');
+      const others = list.filter(c => getStatus(state.mapDayId, c.id) !== 'PENDING');
+      const ordered = [];
+      let curLat = startLat, curLng = startLng;
+
+      while (pending.length) {
+        let bestIdx = 0, bestDist = Infinity;
+        pending.forEach((c, i) => {
+          const d = haversineKm(curLat, curLng, c.lat, c.lng);
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
+        });
+        const chosen = pending.splice(bestIdx, 1)[0];
+        ordered.push(chosen);
+        curLat = chosen.lat; curLng = chosen.lng;
+      }
+      while (others.length) {
+        let bestIdx = 0, bestDist = Infinity;
+        others.forEach((c, i) => {
+          const d = haversineKm(curLat, curLng, c.lat, c.lng);
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
+        });
+        const chosen = others.splice(bestIdx, 1)[0];
+        ordered.push(chosen);
+        curLat = chosen.lat; curLng = chosen.lng;
+      }
+      return ordered;
+    }
+
+    async function renderMapMarkersAndRoute() {
+      if (!routeMap || !routeLayerGroup) return;
+      routeLayerGroup.clearLayers();
+      if (routePolyline) {
+        routeMap.removeLayer(routePolyline);
+        routePolyline = null;
+      }
+
+      const dayList = state.customers.filter(c => c.days.includes(state.mapDayId));
+      if (dayList.length === 0) {
+        document.getElementById('routeStatsText').textContent = 'لا يوجد زبائن مسجلين لهذا اليوم';
+        return;
+      }
+
+      const refLat = state.userLat ?? dayList[0].lat;
+      const refLng = state.userLng ?? dayList[0].lng;
+      currentOrderedList = sortNearestFromStart(refLat, refLng, dayList);
+
+      const bounds = [];
+      if (state.userLat !== null && state.userLng !== null) {
+        bounds.push([state.userLat, state.userLng]);
+        updateUserMarker();
+      }
+
+      currentOrderedList.forEach((c, idx) => {
+        const st = getStatus(state.mapDayId, c.id);
+        const bg = st === 'VISITED' ? '#2E7D32' : st === 'IGNORED' ? '#C62828' : '#EF6C00';
+        const txt = st === 'VISITED' ? '✓' : st === 'IGNORED' ? '✕' : String(idx + 1);
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="custom-marker" style="background:${bg}">${txt}</div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17]
+        });
+        const marker = L.marker([c.lat, c.lng], { icon }).addTo(routeLayerGroup);
+        marker.on('click', () => {
+          state.selectedMapCustomerId = c.id;
+          updateMapCustomerCard(c.id);
+        });
+        bounds.push([c.lat, c.lng]);
+      });
+
+      if (bounds.length > 0 && !state.trackingActive) {
+        routeMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+      }
+
+      await drawRoadRoute();
+    }
+
+    async function drawRoadRoute() {
+      const pending = currentOrderedList.filter(c => getStatus(state.mapDayId, c.id) === 'PENDING');
+      const stops = pending.length > 0 ? pending : currentOrderedList;
+      if (stops.length === 0) return;
+
+      const origin = (state.userLat !== null && state.userLng !== null)
+        ? { lat: state.userLat, lng: state.userLng }
+        : { lat: stops[0].lat, lng: stops[0].lng };
+
+      const waypoints = [origin, ...stops.map(s => ({ lat: s.lat, lng: s.lng }))];
+      if (waypoints.length < 2) {
+        document.getElementById('routeStatsText').textContent = 'زبون واحد في المسار — فعّل تتبع موقعك لحساب الطريق';
+        return;
+      }
+
+      const coordsStr = waypoints.map(p => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+      const url = `https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`;
+
+      try {
+        document.getElementById('routeStatsText').textContent = 'جاري حساب المسار عبر الطريق...';
+        const resp = await fetch(url);
+        const data = await resp.json();
+        if (data.code === 'Ok' && data.routes && data.routes.length > 0) {
+          const r = data.routes[0];
+          const latlngs = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+          routePolyline = L.polyline(latlngs, { color: '#1565C0', weight: 5, opacity: 0.85 }).addTo(routeMap);
+          const km = (r.distance / 1000).toFixed(1);
+          const min = Math.round(r.duration / 60);
+          document.getElementById('routeStatsText').textContent = `مسار الطريق: ${km} كم • حوالي ${min} دقيقة (${pending.length} متبقين)`;
+          return;
+        }
+      } catch (e) {}
+
+      document.getElementById('routeStatsText').textContent = 'تعذر الاتصال بخادم الطرقات (تحقق من الإنترنت)';
+    }
+
+    function updateUserMarker() {
+      if (!routeMap || state.userLat === null) return;
+      if (!userMarker) {
+        const icon = L.divIcon({ className: '', html: '<div class="user-pulse"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+        userMarker = L.marker([state.userLat, state.userLng], { icon, zIndexOffset: 1000 }).addTo(routeMap);
+      } else {
+        userMarker.setLatLng([state.userLat, state.userLng]);
+      }
+    }
+
+    function toggleLiveTracking() {
+      if (!navigator.geolocation) {
+        showToast('المتصفح لا يدعم GPS');
+        return;
+      }
+      if (state.trackingActive) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        state.trackingActive = false;
+        document.getElementById('gpsTrackLabel').textContent = 'تتبع موقعي';
+        return;
+      }
+
+      state.trackingActive = true;
+      document.getElementById('gpsTrackLabel').textContent = 'متصل (إيقاف)';
+      let firstFix = true;
+      watchId = navigator.geolocation.watchPosition(
+        pos => {
+          state.userLat = pos.coords.latitude;
+          state.userLng = pos.coords.longitude;
+          updateUserMarker();
+          if (routeMap) routeMap.panTo([state.userLat, state.userLng]);
+          if (firstFix) {
+            firstFix = false;
+            renderMapMarkersAndRoute();
+          }
+        },
+        err => {
+          let msg;
+          if (!window.isSecureContext) msg = 'الموقع لا يعمل هنا: افتح التطبيق عبر رابط https وليس كملف محلي';
+          else if (err.code === 1) msg = 'الصلاحية مرفوضة: فعّل الموقع للمتصفح من إعدادات الهاتف ثم أعد المحاولة';
+          else if (err.code === 2) msg = 'الموقع غير متاح: فعّل GPS في الهاتف';
+          else msg = 'انتهت المهلة: اخرج لمكان مفتوح وأعد المحاولة';
+          showToast(msg);
+          if (err.code === 1 || !window.isSecureContext) {
+            if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+            state.trackingActive = false;
+            document.getElementById('gpsTrackLabel').textContent = 'تتبع موقعي';
+          }
+        },
+        { enableHighAccuracy: false, maximumAge: 5000, timeout: 30000 }
+      );
+    }
+
+    function updateMapCustomerCard(customerId) {
+      const c = state.customers.find(x => x.id === customerId);
+      const card = document.getElementById('mapCustomerCard');
+      if (!c) { card.classList.add('hidden'); return; }
+      const idx = currentOrderedList.findIndex(x => x.id === customerId) + 1;
+      const st = getStatus(state.mapDayId, c.id);
+      const stLabel = st === 'VISITED' ? 'تمت الزيارة' : st === 'IGNORED' ? 'تم التجاهل' : 'قيد الانتظار';
+
+      document.getElementById('mapCardName').textContent = `${idx > 0 ? idx + '. ' : ''}${c.name}`;
+      document.getElementById('mapCardMeta').textContent = `${c.shop || 'محل تجاري'} • ${stLabel}`;
+      const callEl = document.getElementById('mapCardCall');
+      callEl.href = c.phone ? `tel:${c.phone}` : '#';
+      callEl.classList.toggle('hidden', !c.phone);
+
+      document.getElementById('mapCardGoogleGps').href =
+        `https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}&travelmode=driving`;
+
+      card.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // --- Add/Edit Customer Modal ---
+    function openCustomerModal(customerId = null) {
+      const modal = document.getElementById('modalCustomer');
+      const chipsBox = document.getElementById('formDaysChips');
+      chipsBox.innerHTML = '';
+
+      const existing = customerId ? state.customers.find(c => c.id === customerId) : null;
+      document.getElementById('modalCustomerTitle').textContent = existing ? 'تعديل بيانات الزبون' : 'إضافة زبون جديد';
+      document.getElementById('editCustomerId').value = existing ? existing.id : '';
+      document.getElementById('inpName').value = existing ? existing.name : '';
+      document.getElementById('inpShop').value = existing ? (existing.shop || '') : '';
+      document.getElementById('inpPhone').value = existing ? (existing.phone || '') : '';
+      document.getElementById('inpNotes').value = existing ? (existing.notes || '') : '';
+      document.getElementById('inpLat').value = existing ? existing.lat : '';
+      document.getElementById('inpLng').value = existing ? existing.lng : '';
+      document.getElementById('formGpsStatus').textContent = existing ? `${existing.lat.toFixed(5)}, ${existing.lng.toFixed(5)}` : 'لم يحدد بعد';
+      document.getElementById('pickerMapWrapper').classList.add('hidden');
+
+      DAYS.forEach(d => {
+        const checked = existing ? existing.days.includes(d.id) : false;
+        const lbl = document.createElement('label');
+        lbl.className = 'cursor-pointer select-none';
+        lbl.innerHTML = `
+          <input type="checkbox" value="${d.id}" ${checked ? 'checked' : ''} class="peer hidden" />
+          <span class="inline-block px-3 py-1 rounded-full text-xs font-bold border border-slate-300 bg-white text-slate-600 peer-checked:bg-[#1565C0] peer-checked:text-white peer-checked:border-[#1565C0]">${d.label}</span>
+        `;
+        chipsBox.appendChild(lbl);
+      });
+
+      modal.classList.remove('hidden');
+    }
+
+    // --- QR Export / Import ---
+    function encodeCustomersToChunks(customers) {
+      const compact = customers.map(c => ({
+        n: c.name, s: c.shop || '', p: c.phone || '', nt: c.notes || '',
+        la: Number(c.lat.toFixed(6)), lo: Number(c.lng.toFixed(6)), d: c.days
+      }));
+      const jsonStr = JSON.stringify(compact);
+      const b64 = btoa(unescape(encodeURIComponent(jsonStr)));
+      const maxLen = 1400;
+      if (b64.length <= maxLen) return [`PSA1:1/1:${b64}`];
+      const chunks = [];
+      for (let i = 0; i < b64.length; i += maxLen) {
+        chunks.push(b64.slice(i, i + maxLen));
+      }
+      return chunks.map((part, idx) => `PSA1:${idx + 1}/${chunks.length}:${part}`);
+    }
+
+    function openQrExport() {
+      if (state.customers.length === 0) {
+        showToast('لا يوجد زبائن لتصديرهم');
+        return;
+      }
+      qrExportChunks = encodeCustomersToChunks(state.customers);
+      qrExportIndex = 0;
+      document.getElementById('qrExportSubtitle').textContent = `امسح الرمز من الهاتف الآخر لنقل ${state.customers.length} زبون`;
+      document.getElementById('qrPagerControls').classList.toggle('hidden', qrExportChunks.length <= 1);
+      renderQrExportPage();
+      document.getElementById('modalQrExport').classList.remove('hidden');
+    }
+
+    function renderQrExportPage() {
+      const box = document.getElementById('qrCodeCanvasBox');
+      box.innerHTML = '';
+      document.getElementById('qrPageLabel').textContent = `${qrExportIndex + 1} / ${qrExportChunks.length}`;
+      new QRCode(box, {
+        text: qrExportChunks[qrExportIndex],
+        width: 240,
+        height: 240,
+        correctLevel: QRCode.CorrectLevel.L
+      });
+    }
+
+    async function openQrImport() {
+      qrCollectedChunks = {};
+      qrExpectedTotal = 0;
+      document.getElementById('qrImportStatus').textContent = 'وجّه الكاميرا نحو رمز QR أو اختر صورة الرمز';
+      document.getElementById('modalQrImport').classList.remove('hidden');
+
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          const video = document.getElementById('qrVideo');
+          video.srcObject = qrStream;
+          await video.play();
+          scanVideoFrame();
+        } catch (e) {
+          document.getElementById('qrImportStatus').textContent = 'الكاميرا غير متاحة — يمكنك اختيار صورة QR من الهاتف بالأسفل';
+        }
+      }
+    }
+
+    function stopQrCamera() {
+      if (qrScanRaf) cancelAnimationFrame(qrScanRaf);
+      qrScanRaf = null;
+      if (qrStream) {
+        qrStream.getTracks().forEach(t => t.stop());
+        qrStream = null;
+      }
+    }
+
+    function scanVideoFrame() {
+      const video = document.getElementById('qrVideo');
+      const canvas = document.getElementById('qrScanCanvas');
+      if (video.readyState === video.HAVE_ENOUGH_DATA && window.jsQR) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height);
+        if (code && code.data) {
+          handleScannedQrText(code.data);
+          return;
+        }
+      }
+      qrScanRaf = requestAnimationFrame(scanVideoFrame);
+    }
+
+    function handleScannedQrText(raw) {
+      if (!raw.startsWith('PSA1:')) {
+        showToast('رمز QR غير صالح لهذا التطبيق');
+        return;
+      }
+      const rest = raw.slice(5);
+      const colon = rest.indexOf(':');
+      const [idxStr, totStr] = rest.slice(0, colon).split('/');
+      const idx = parseInt(idxStr, 10);
+      const tot = parseInt(totStr, 10);
+      const payload = rest.slice(colon + 1);
+
+      qrExpectedTotal = tot;
+      qrCollectedChunks[idx] = payload;
+
+      const count = Object.keys(qrCollectedChunks).length;
+      if (count < qrExpectedTotal) {
+        document.getElementById('qrImportStatus').textContent = `تم مسح ${count} من ${qrExpectedTotal} — امسح الرمز التالي`;
+        qrScanRaf = requestAnimationFrame(scanVideoFrame);
+        return;
+      }
+
+      try {
+        let combined = '';
+        for (let i = 1; i <= qrExpectedTotal; i++) combined += qrCollectedChunks[i];
+        const jsonStr = decodeURIComponent(escape(atob(combined)));
+        const arr = JSON.parse(jsonStr);
+
+        const existingKeys = new Set(state.customers.map(c => `${c.name.trim().toLowerCase()}|${(c.phone || '').trim()}`));
+        let added = 0;
+        arr.forEach(o => {
+          const key = `${o.n.trim().toLowerCase()}|${(o.p || '').trim()}`;
+          if (!existingKeys.has(key)) {
+            state.customers.push({
+              id: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+              name: o.n, shop: o.s || '', phone: o.p || '', notes: o.nt || '',
+              lat: o.la, lng: o.lo, days: Array.isArray(o.d) ? o.d : []
+            });
+            added++;
+          }
+        });
+        saveState();
+        stopQrCamera();
+        document.getElementById('modalQrImport').classList.add('hidden');
+        renderSchedule();
+        renderCustomersList();
+        showToast(`تم استيراد ${added} زبون جديد بنجاح`);
+      } catch (e) {
+        showToast('تعذر فك تشفير بيانات الزبائن');
+      }
+    }
+
+    // --- Bootstrap Events ---
+    document.addEventListener('DOMContentLoaded', () => {
+      loadState();
+
+      const mapDaySelect = document.getElementById('mapDaySelect');
+      DAYS.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.id;
+        opt.textContent = d.label;
+        mapDaySelect.appendChild(opt);
+      });
+      mapDaySelect.value = state.mapDayId;
+      mapDaySelect.addEventListener('change', e => {
+        state.mapDayId = e.target.value;
+        state.selectedMapCustomerId = null;
+        document.getElementById('mapCustomerCard').classList.add('hidden');
+        renderMapMarkersAndRoute();
+      });
+
+      document.getElementById('navSchedule').addEventListener('click', () => switchTab('schedule'));
+      document.getElementById('navMap').addEventListener('click', () => switchTab('map'));
+      document.getElementById('navCustomers').addEventListener('click', () => switchTab('customers'));
+
+      document.getElementById('btnResetWeek').addEventListener('click', () => {
+        state.statuses = {};
+        saveState();
+        renderSchedule();
+        showToast('تم تصفير حالات الزيارة للأسبوع');
+      });
+
+      document.getElementById('btnToggleGpsTrack').addEventListener('click', toggleLiveTracking);
+      document.getElementById('btnRecalcRoute').addEventListener('click', renderMapMarkersAndRoute);
+
+      document.getElementById('mapCardVisited').addEventListener('click', () => {
+        if (state.selectedMapCustomerId) setStatus(state.mapDayId, state.selectedMapCustomerId, 'VISITED');
+      });
+      document.getElementById('mapCardIgnored').addEventListener('click', () => {
+        if (state.selectedMapCustomerId) setStatus(state.mapDayId, state.selectedMapCustomerId, 'IGNORED');
+      });
+
+      document.getElementById('searchCustomers').addEventListener('input', renderCustomersList);
+      document.getElementById('btnAddCustomer').addEventListener('click', () => openCustomerModal());
+      document.getElementById('btnCloseCustomerModal').addEventListener('click', () => {
+        document.getElementById('modalCustomer').classList.add('hidden');
+      });
+
+      document.getElementById('btnCaptureCurrentGps').addEventListener('click', () => {
+        if (!navigator.geolocation) { showToast('GPS غير مدعوم'); return; }
+        document.getElementById('formGpsStatus').textContent = 'جاري الالتقاط بدقة...';
+        navigator.geolocation.getCurrentPosition(
+          pos => {
+            document.getElementById('inpLat').value = pos.coords.latitude.toFixed(6);
+            document.getElementById('inpLng').value = pos.coords.longitude.toFixed(6);
+            document.getElementById('formGpsStatus').textContent = `دقة ±${Math.round(pos.coords.accuracy)} م`;
+          },
+          () => { document.getElementById('formGpsStatus').textContent = 'تعذر الالتقاط'; },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      });
+
+      document.getElementById('btnTogglePickerMap').addEventListener('click', () => {
+        const wrap = document.getElementById('pickerMapWrapper');
+        wrap.classList.toggle('hidden');
+        if (!wrap.classList.contains('hidden')) {
+          if (!pickerMap) {
+            pickerMap = L.map('pickerMap').setView([36.7145, 3.0502], 14);
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(pickerMap);
+            pickerMap.on('click', e => {
+              document.getElementById('inpLat').value = e.latlng.lat.toFixed(6);
+              document.getElementById('inpLng').value = e.latlng.lng.toFixed(6);
+              document.getElementById('formGpsStatus').textContent = 'محدد من الخريطة';
+              if (pickerMarker) pickerMarker.setLatLng(e.latlng);
+              else pickerMarker = L.marker(e.latlng).addTo(pickerMap);
+            });
+          }
+          setTimeout(() => pickerMap.invalidateSize(), 100);
+        }
+      });
+
+      document.getElementById('customerForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const name = document.getElementById('inpName').value.trim();
+        const lat = parseFloat(document.getElementById('inpLat').value);
+        const lng = parseFloat(document.getElementById('inpLng').value);
+        const checkedDays = Array.from(document.querySelectorAll('#formDaysChips input:checked')).map(i => i.value);
+        if (!name || isNaN(lat) || isNaN(lng) || checkedDays.length === 0) {
+          showToast('يرجى إدخال الاسم والموقع واختيار يوم واحد على الأقل');
+          return;
+        }
+        const editId = document.getElementById('editCustomerId').value;
+        const payload = {
+          id: editId || ('c_' + Date.now()),
+          name,
+          shop: document.getElementById('inpShop').value.trim(),
+          phone: document.getElementById('inpPhone').value.trim(),
+          notes: document.getElementById('inpNotes').value.trim(),
+          lat, lng, days: checkedDays
+        };
+        if (editId) {
+          state.customers = state.customers.map(c => c.id === editId ? payload : c);
+        } else {
+          state.customers.push(payload);
+        }
+        saveState();
+        document.getElementById('modalCustomer').classList.add('hidden');
+        renderCustomersList();
+        renderSchedule();
+        showToast('تم حفظ الزبون بنجاح');
+      });
+
+      document.getElementById('btnOpenQrExport').addEventListener('click', openQrExport);
+      document.getElementById('btnCloseQrExport').addEventListener('click', () => {
+        document.getElementById('modalQrExport').classList.add('hidden');
+      });
+      document.getElementById('btnQrPrev').addEventListener('click', () => {
+        if (qrExportIndex > 0) { qrExportIndex--; renderQrExportPage(); }
+      });
+      document.getElementById('btnQrNext').addEventListener('click', () => {
+        if (qrExportIndex < qrExportChunks.length - 1) { qrExportIndex++; renderQrExportPage(); }
+      });
+
+      document.getElementById('btnOpenQrImport').addEventListener('click', openQrImport);
+      document.getElementById('btnCloseQrImport').addEventListener('click', () => {
+        stopQrCamera();
+        document.getElementById('modalQrImport').classList.add('hidden');
+      });
+      document.getElementById('qrFileInput').addEventListener('change', e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement('canvas');
+          c.width = img.width; c.height = img.height;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          const data = ctx.getImageData(0, 0, c.width, c.height);
+          const code = window.jsQR ? jsQR(data.data, data.width, data.height) : null;
+          if (code && code.data) handleScannedQrText(code.data);
+          else showToast('لم يتم العثور على رمز QR واضح في الصورة');
+        };
+        img.src = URL.createObjectURL(file);
+      });
+
+      renderSchedule();
+      if (window.lucide) lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
